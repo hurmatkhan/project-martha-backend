@@ -1,4 +1,4 @@
-from gmail_attachment_ingest_lambda import get_header
+from attachment_lambda import get_header
 
 def test_get_header_finds_case_insensitive_match():
     headers = [{"name": "Subject", "value": "Hello"}, {"name": "Date", "value": "Mon"}]
