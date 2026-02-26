@@ -1,6 +1,6 @@
 stages: [build, test, deploy]
 
-test:
+test-python:
   stage: test
   image: python:3.12
   cache:
@@ -9,7 +9,7 @@ test:
   script:
     - python -V
     - pip install -U pip
-    - pip install pytest
+    - pip install -r requirements.txt
     - pytest -q --junitxml=report.xml
   artifacts:
     when: always
