@@ -10,8 +10,11 @@ test-python:
     - python -V
     - pip install -U pip
     - pip install -r requirements.txt
-    - pytest -q --junitxml=report.xml
+    - pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml
   artifacts:
     when: always
     reports:
       junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
