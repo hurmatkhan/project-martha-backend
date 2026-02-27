@@ -1,4 +1,12 @@
-stages: [build, test, deploy]
+stages: [lint, build, test, deploy]
+
+lint-python:
+  stage: lint
+  image: python:3.12
+  script:
+    - pip install -U pip
+    - pip install flake8
+    - flake8 .
 
 test-python:
   stage: test
