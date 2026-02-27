@@ -11,12 +11,13 @@ DEFAULT_E_ID = "ca-west-1:2e8463ff-abea-ce9e-4745-5a62b4d74452"
 S3_BUCKET = "amplify-sampleamplifystora-hoododocsbucketd84cad59-zqgcpg8pjk5r"
 DYNAMODB_TABLE = "processed-emails"  # Table to track which emails we've already processed
 
+
 def get_gmail_creds():
     # Same as Minori's code - gets OAuth credentials from AWS Secrets Manager
     sm = boto3.client("secretsmanager")
     resp = sm.get_secret_value(SecretId=SECRET_NAME)
     data = json.loads(resp["SecretString"])
-    
+
     creds = Credentials(
         None,
         refresh_token=data["refresh_token"],
@@ -69,12 +70,12 @@ def extract_email_body(payload):
     # Prioritizes plain text over HTML to avoid duplicate content
     plain_text = ""
     html_text = ""
-    
+
     def walk_parts(part):
         nonlocal plain_text, html_text
-        
+
         mime_type = part.get("mimeType", "")
-        
+
         # If this part contains other parts, check each one
         if "parts" in part:
             for p in part["parts"]:
@@ -84,16 +85,16 @@ def extract_email_body(payload):
             body_data = part.get("body", {}).get("data")
             if not body_data:
                 return
-                
+
             decoded = base64.urlsafe_b64decode(body_data).decode("utf-8", errors="ignore")
-            
+
             if mime_type == "text/plain":
                 plain_text += decoded + "\n"
             elif mime_type == "text/html":
                 html_text += decoded + "\n"
-    
+
     walk_parts(payload)
-    
+
     # Prefer plain text if available, otherwise use HTML
     if plain_text.strip():
         return plain_text.strip()
@@ -110,7 +111,7 @@ def extract_email_body(payload):
         clean_text = clean_text.replace('&gt;', '>')
         clean_text = clean_text.replace('&amp;', '&')
         return clean_text.strip()
-    
+
     return ""
 
 
@@ -121,15 +122,15 @@ def save_email_body(s3, body_text, email_meta, message_id, date_str, entity_id=N
         dt = parsedate_to_datetime(date_str)
         date_prefix = dt.strftime("%Y-%m-%d_%H%M%S")
         filename = f"{date_prefix}_{message_id}.txt"
-    except:
+    except Exception:
         filename = f"{message_id}.txt"
-    
+
     # Build S3 path - same structure as Minori's code but in email-bodies folder
     if entity_id:
         key = f"private/{entity_id}/email-bodies/{filename}"
     else:
         key = f"email-bodies/{filename}"
-    
+
     # Create file content with metadata header followed by body
     file_content = f"""EMAIL METADATA
 ================
@@ -142,14 +143,14 @@ Message ID: {email_meta['message_id']}
 
 {body_text}
 """
-    
+
     # Clean metadata for S3 (only basic ASCII for compatibility)
     # This is just for S3's metadata field - full data is in the file
     clean_metadata = {}
     for k, v in email_meta.items():
         clean_value = v.encode('ascii', errors='replace').decode('ascii')
         clean_metadata[k] = clean_value[:256]  # S3 metadata values max 256 chars
-    
+
     # Upload to S3
     s3.put_object(
         Bucket=S3_BUCKET,
@@ -158,27 +159,27 @@ Message ID: {email_meta['message_id']}
         ContentType="text/plain",
         Metadata=clean_metadata
     )
-    
+
     print(f"Uploaded email body to s3://{S3_BUCKET}/{key}")
 
 
 def process_message(service, s3, dynamodb, msg_summary, entity_id=None):
     # Process a single email - extract body text and save to S3
     msg_id = msg_summary["id"]
-    
+
     # Skip if we already processed this email
     if is_already_processed(dynamodb, msg_id):
         print(f"Message {msg_id} already processed, skipping")
         return False
-    
+
     # Download the full email from Gmail
     msg = service.users().messages().get(
         userId=GMAIL_USER, id=msg_id, format="full"
     ).execute()
-    
+
     payload = msg.get("payload", {})
     headers = payload.get("headers", [])
-    
+
     # Extract important email metadata
     email_meta = {
         "subject": get_header(headers, "Subject"),
@@ -187,28 +188,28 @@ def process_message(service, s3, dynamodb, msg_summary, entity_id=None):
         "date": get_header(headers, "Date"),
         "message_id": msg_id,
     }
-    
+
     # Extract the email body text
     body_text = extract_email_body(payload)
-    
+
     if not body_text:
         print(f"No body text found for message {msg_id}")
         # Still mark as processed so we don't keep trying this empty email
         mark_as_processed(dynamodb, msg_id)
         return False
-    
+
     # Save body text to S3
     save_email_body(s3, body_text, email_meta, msg_id, email_meta["date"], entity_id)
-    
+
     # Mark as processed in DynamoDB
     mark_as_processed(dynamodb, msg_id)
-    
+
     return True
 
 
 def lambda_handler(event, context):
     # Main function that runs when Lambda is triggered
-    
+
     # Try to get entity ID from the event (for organizing files by user)
     entity_id = None
     if event.get("body"):
@@ -216,21 +217,21 @@ def lambda_handler(event, context):
         entity_id = body.get("entityId") or body.get("identityId")
     elif event.get("queryStringParameters"):
         entity_id = event["queryStringParameters"].get("entityId")
-    
+
     # Use default entity ID if none provided
     if not entity_id:
         entity_id = DEFAULT_E_ID
         print(f"Using default entity ID: {entity_id}")
-    
+
     # Connect to Gmail, S3, and DynamoDB
     creds = get_gmail_creds()
     service = build("gmail", "v1", credentials=creds)
     s3 = boto3.client("s3")
     dynamodb = boto3.client("dynamodb")
-    
+
     processed_count = 0
     page_token = None
-    
+
     # Process emails in batches (paginate through Gmail results)
     while True:
         # Search for ALL emails (no filter - gets both with and without attachments)
@@ -240,25 +241,25 @@ def lambda_handler(event, context):
             q="-in:spam -in:trash",  # Exclude spam and trash
             pageToken=page_token
         ).execute()
-        
+
         messages = result.get("messages", [])
         print(f"Found {len(messages)} messages on this page")
-        
+
         # Process each email
         for msg in messages:
             if process_message(service, s3, dynamodb, msg, entity_id):
                 processed_count += 1
-        
+
         # Check if there are more pages of results
         page_token = result.get("nextPageToken")
         if not page_token:
             break  # No more emails to process
-        
+
         # Stop after processing 500 emails to avoid Lambda timeout (15 min max)
         if processed_count >= 500:
-            print(f"Reached processing cap of 500 emails")
+            print("Reached processing cap of 500 emails")
             break
-    
+
     # Return success response with count of emails processed
     return {
         "statusCode": 200,

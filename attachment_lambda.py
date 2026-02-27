@@ -11,6 +11,7 @@ GMAIL_USER = "martha@hoodo.ca"
 DEFAULT_E_ID = "ca-west-1:2e8463ff-abea-ce9e-4745-5a62b4d74452"
 S3_BUCKET = "amplify-sampleamplifystora-hoododocsbucketd84cad59-zqgcpg8pjk5r"
 
+
 def get_gmail_creds():
     """
     Read OAuth client_id, client_secret, refresh_token from Secrets Manager
@@ -55,7 +56,7 @@ def save_pdf_attachment(s3, pdf_bytes, filename, email_meta, message_id, date_st
         # Fallback to message_id prefix if date parsing fails
         print(f"Failed to parse date '{date_str}': {e}")
         filename_with_date = f"{message_id}_{filename}"
-    
+
     # S3 "folder" structure: private/<entity_id>/email-attachments/<filename>
     if entity_id:
         key = f"private/{entity_id}/email-attachments/{filename_with_date}"
@@ -123,7 +124,7 @@ def process_message(service, s3, msg_summary, entity_id=None):
 
             pdf_bytes = base64.urlsafe_b64decode(data.encode("utf-8"))
             save_pdf_attachment(s3, pdf_bytes, filename, email_meta, msg_id, email_meta["date"], entity_id)
- 
+
     walk_parts(payload)
 
 
@@ -135,14 +136,14 @@ def lambda_handler(event, context):
         entity_id = body.get("entityId") or body.get("identityId")
     elif event.get("queryStringParameters"):
         entity_id = event["queryStringParameters"].get("entityId")
-    
+
     # Use DEFAULT_E_ID if no entity ID provided
     if not entity_id:
         entity_id = DEFAULT_E_ID
         print(f"No entity ID provided, using default: {entity_id}")
     else:
         print(f"Processing emails for entity ID: {entity_id}")
-    
+
     creds = get_gmail_creds()
     service = build("gmail", "v1", credentials=creds)
     s3 = boto3.client("s3")
@@ -164,4 +165,3 @@ def lambda_handler(event, context):
         "statusCode": 200,
         "body": json.dumps({"message_count": len(messages)})
     }
-
