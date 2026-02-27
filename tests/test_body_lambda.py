@@ -1,5 +1,3 @@
-import sys
-import os
 import json
 import base64
 from unittest.mock import patch, MagicMock
