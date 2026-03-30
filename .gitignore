@@ -1,2 +1,6 @@
 .DS_STORE
 python/
+venv/
+.env
+__pychache__/
+*.pyc
