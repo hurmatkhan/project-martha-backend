@@ -4,6 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import attachment_lambda
 
+
 # get_header() tests
 def test_get_header_found():
     """Should return the value when the header exists"""
@@ -47,6 +48,7 @@ def make_message(filename=None, mime_type="application/pdf", attachment_id="att1
             "parts": [part]
         }
     }
+
 
 def test_process_message_skips_non_pdf():
     """Should not upload to S3 when attachment is not a PDF"""
