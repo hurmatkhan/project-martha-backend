@@ -18,7 +18,7 @@ test-python:
     - python -V
     - pip install -U pip
     - pip install -r requirements.txt
-    - pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml
+    - pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml --cov-report=html
   artifacts:
     when: always
     reports:
