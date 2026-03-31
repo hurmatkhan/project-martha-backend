@@ -4,6 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import attachment_lambda
 
+
 # get_header() tests
 def test_get_header_found():
     """Should return the value when the header exists"""
@@ -47,6 +48,7 @@ def make_message(filename=None, mime_type="application/pdf", attachment_id="att1
             "parts": [part]
         }
     }
+
 
 def test_process_message_skips_non_pdf():
     """Should not upload to S3 when attachment is not a PDF"""
@@ -139,8 +141,9 @@ def test_lambda_handler_uses_default_entity_id(mock_boto3, mock_creds, mock_buil
     mock_service.users().messages().list().execute.return_value = {"messages": []}
 
     # Patch process_message so we can verify entity_id without hitting Gmail
-    with patch("attachment_lambda.process_message") as mock_process:
+    with patch("attachment_lambda.process_message"):
         attachment_lambda.lambda_handler({}, {})
+        # mock_process.assert_called()
         # If messages were returned, process_message would be called with DEFAULT_E_ID
         # Here we just verify the handler completes successfully with default ID
         assert True

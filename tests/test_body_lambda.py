@@ -4,6 +4,7 @@ from unittest.mock import patch, MagicMock
 
 import body_lambda
 
+
 # get_header() tests
 def test_get_header_found():
     """Should return the value when the header exists"""
@@ -78,7 +79,7 @@ def test_is_already_processed_true():
     mock_dynamodb.get_item.return_value = {"Item": {"message_id": {"S": "msg123"}}}
 
     result = body_lambda.is_already_processed(mock_dynamodb, "msg123")
-    assert result == True
+    assert result
 
 
 def test_is_already_processed_false():
@@ -87,7 +88,7 @@ def test_is_already_processed_false():
     mock_dynamodb.get_item.return_value = {}  # No 'Item' key = not found
 
     result = body_lambda.is_already_processed(mock_dynamodb, "msg456")
-    assert result == False
+    assert not result
 
 
 # lambda_handler() tests
