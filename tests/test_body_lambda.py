@@ -28,6 +28,7 @@ def test_get_header_case_insensitive():
     headers = [{"name": "SUBJECT", "value": "Hello"}]
     assert body_lambda.get_header(headers, "subject") == "Hello"
 
+
 # extract_email_body() tests
 def make_payload(text=None, html=None):
     """Helper to build a fake Gmail payload with encoded body"""
@@ -67,7 +68,7 @@ def test_extract_body_empty():
     """Should return empty string when no body content"""
     payload = {"mimeType": "text/plain", "body": {}}
     result = body_lambda.extract_email_body(payload)
-    assert result is ""
+    assert result == ""
 
 
 # is_already_processed() tests
