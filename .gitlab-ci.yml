@@ -6,7 +6,7 @@ lint-python:
   script:
     - pip install -U pip
     - pip install flake8
-    - flake8 .
+    - flake8 . --exclude=venv,htmlcov
 
 test-python:
   stage: test
@@ -21,6 +21,10 @@ test-python:
     - pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml --cov-report=html
   artifacts:
     when: always
+    paths:
+      - htmlcov/
+      - coverage.xml
+      - report.xml
     reports:
       junit: report.xml
       coverage_report:
