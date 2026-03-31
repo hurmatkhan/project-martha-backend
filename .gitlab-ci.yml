@@ -2,21 +2,23 @@ stages: [lint, build, test, deploy]
 
 lint-python:
   stage: lint
+  image: python:3.12
   script:
-    - python3 -m pip install --user -U pip
-    - python3 -m pip install --user flake8
-    - python3 -m flake8 . --exclude=venv,htmlcov
+    - pip install -U pip
+    - pip install flake8
+    - flake8 . --exclude=venv,htmlcov
 
 test-python:
   stage: test
+  image: python:3.12
   cache:
     paths:
       - .cache/pip
   script:
-    - python3 -V
-    - python3 -m pip install --user -U pip
-    - python3 -m pip install --user -r requirements.txt
-    - python3 -m pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml --cov-report=html
+    - python -V
+    - pip install -U pip
+    - pip install -r requirements.txt
+    - pytest --junitxml=report.xml --cov=. --cov-report=term --cov-report=xml:coverage.xml --cov-report=html
   artifacts:
     when: always
     paths:
