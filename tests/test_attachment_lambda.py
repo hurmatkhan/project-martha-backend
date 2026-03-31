@@ -143,6 +143,7 @@ def test_lambda_handler_uses_default_entity_id(mock_boto3, mock_creds, mock_buil
     # Patch process_message so we can verify entity_id without hitting Gmail
     with patch("attachment_lambda.process_message") as mock_process:
         attachment_lambda.lambda_handler({}, {})
+        mock_process.assert_called()
         # If messages were returned, process_message would be called with DEFAULT_E_ID
         # Here we just verify the handler completes successfully with default ID
-        assert True
+        # assert True
