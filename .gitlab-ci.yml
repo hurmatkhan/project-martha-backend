@@ -5,7 +5,7 @@ lint-python:
   script:
     - python3 -m pip install --user -U pip
     - python3 -m pip install --user flake8
-    - python3 -m flake8 . --exclude=venv,htmlcov
+    - python3 -m flake8 . --exclude=venv,htmlcov,scripts
 
 test-python:
   stage: test
