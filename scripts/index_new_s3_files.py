@@ -1,100 +1,143 @@
+import json
 import os
-from datetime import datetime, timezone
+from collections import defaultdict
+from typing import Optional
+
 import boto3
 import psycopg
 from dotenv import load_dotenv
 
 load_dotenv()
 
-BUCKET = os.getenv("S3_BUCKET", "hoodo-documents")
-PREFIX = os.getenv("S3_PREFIX", "")  # optional
-JOB_NAME = "s3_to_aurora"
-
-s3 = boto3.client("s3", region_name=os.getenv("AWS_REGION"))
+bedrock = boto3.client("bedrock-runtime", region_name=os.environ["AWS_REGION"])
 
 conn = psycopg.connect(
-    host=os.getenv("DB_HOST"),
-    port=os.getenv("DB_PORT"),
-    dbname=os.getenv("DB_NAME"),
-    user=os.getenv("DB_USER"),
-    password=os.getenv("DB_PASSWORD"),
+    host=os.environ["DB_HOST"],
+    port=os.environ["DB_PORT"],
+    dbname=os.environ["DB_NAME"],
+    user=os.environ["DB_USER"],
+    password=os.environ["DB_PASSWORD"],
 )
 
-def get_last_indexed_at(cur):
-    cur.execute(
-        "SELECT last_indexed_at FROM indexing_state WHERE job_name = %s",
-        (JOB_NAME,)
+
+def get_embedding(text: str) -> list[float]:
+    model_id = "amazon.titan-embed-text-v2:0"
+
+    body = json.dumps({
+        "inputText": text,
+        "dimensions": 1024
+    })
+
+    response = bedrock.invoke_model(
+        modelId=model_id,
+        body=body,
+        contentType="application/json",
+        accept="application/json",
     )
-    row = cur.fetchone()
-    return row[0] if row else None
 
-def update_last_indexed_at(cur, ts):
-    cur.execute("""
-        INSERT INTO indexing_state (job_name, last_indexed_at)
-        VALUES (%s, %s)
-        ON CONFLICT (job_name)
-        DO UPDATE SET last_indexed_at = EXCLUDED.last_indexed_at
-    """, (JOB_NAME, ts))
+    result = json.loads(response["body"].read())
+    return result["embedding"]
 
-def already_indexed(cur, s3_key):
-    cur.execute("SELECT 1 FROM files WHERE s3_key = %s LIMIT 1", (s3_key,))
-    return cur.fetchone() is not None
 
-def insert_file_row(cur, key, head):
-    metadata = head.get("Metadata", {})
-    file_id = metadata.get("message_id", key)
-    file_name = key.split("/")[-1]
-    sender = metadata.get("from")
-    received_at = metadata.get("date")
-    content_type = head.get("ContentType")
+def search(
+    query: str,
+    limit: int = 5,
+    mailbox: Optional[str] = None,
+    max_chunks_per_file: int = 3,
+    max_distance: float = 1.20,
+):
+    query_embedding = get_embedding(query)
 
-    cur.execute("""
-        INSERT INTO files (id, file_name, s3_key, sender, received_at, content_type)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        ON CONFLICT (id) DO NOTHING
-    """, (file_id, file_name, key, sender, received_at, content_type))
+    with conn.cursor() as cur:
+        if mailbox:
+            cur.execute(
+                """
+                SELECT
+                    c.file_id,
+                    f.file_name,
+                    f.s3_key,
+                    c.chunk_index,
+                    LEFT(c.chunk_text, 400) AS snippet,
+                    c.embedding <-> %s::vector AS distance
+                FROM chunks c
+                JOIN files f ON c.file_id = f.id
+                WHERE c.embedding IS NOT NULL
+                  AND f.sender = %s
+                ORDER BY c.embedding <-> %s::vector
+                LIMIT 50;
+                """,
+                (str(query_embedding), mailbox, str(query_embedding)),
+            )
+        else:
+            cur.execute(
+                """
+                SELECT
+                    c.file_id,
+                    f.file_name,
+                    f.s3_key,
+                    c.chunk_index,
+                    LEFT(c.chunk_text, 400) AS snippet,
+                    c.embedding <-> %s::vector AS distance
+                FROM chunks c
+                JOIN files f ON c.file_id = f.id
+                WHERE c.embedding IS NOT NULL
+                ORDER BY c.embedding <-> %s::vector
+                LIMIT 50;
+                """,
+                (str(query_embedding),),
+            )
 
-with conn.cursor() as cur:
-    last_indexed_at = get_last_indexed_at(cur)
-    newest_seen = last_indexed_at
+        raw_results = cur.fetchall()
 
-    paginator = s3.get_paginator("list_objects_v2")
-    page_iterator = paginator.paginate(Bucket=BUCKET, Prefix=PREFIX)
+    filtered = []
+    counts_by_file = defaultdict(int)
 
-    indexed_count = 0
+    for row in raw_results:
+        file_id, file_name, s3_key, chunk_index, snippet, distance = row
 
-    for page in page_iterator:
-        for obj in page.get("Contents", []):
-            key = obj["Key"]
-            last_modified = obj["LastModified"]
+        if distance > max_distance:
+            continue
 
-            if last_indexed_at and last_modified <= last_indexed_at:
-                continue
+        if counts_by_file[file_id] >= max_chunks_per_file:
+            continue
 
-            if already_indexed(cur, key):
-                if newest_seen is None or last_modified > newest_seen:
-                    newest_seen = last_modified
-                continue
+        filtered.append(row)
+        counts_by_file[file_id] += 1
 
-            head = s3.head_object(Bucket=BUCKET, Key=key)
-            insert_file_row(cur, key, head)
+        if len(filtered) >= limit:
+            break
 
-            # Later:
-            # 1. s3.get_object(...)
-            # 2. extract text
-            # 3. chunk
-            # 4. embed
-            # 5. insert into chunks
+    return filtered
 
-            indexed_count += 1
 
-            if newest_seen is None or last_modified > newest_seen:
-                newest_seen = last_modified
+def main():
+    query = input("Enter search query: ").strip()
+    if not query:
+        print("No query entered.")
+        return
 
-    if newest_seen and newest_seen != last_indexed_at:
-        update_last_indexed_at(cur, newest_seen)
+    mailbox = input("Optional sender/mailbox filter (press Enter to skip): ").strip()
+    mailbox = mailbox or None
 
-    conn.commit()
+    limit_input = input("How many results? (default 5): ").strip()
+    limit = int(limit_input) if limit_input else 5
 
-print(f"Indexed {indexed_count} new file(s).")
-conn.close()
+    results = search(query, limit=limit)
+
+    print(f"\nTop {len(results)} result(s):\n")
+    for i, row in enumerate(results, start=1):
+        file_id, file_name, s3_key, chunk_index, snippet, distance = row
+        print(f"[{i}] {file_name}")
+        print(f"    file_id: {file_id}")
+        print(f"    s3_key: {s3_key}")
+        print(f"    chunk_index: {chunk_index}")
+        print(f"    distance: {distance}")
+        print(f"    snippet: {snippet}")
+        print()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        conn.close()
